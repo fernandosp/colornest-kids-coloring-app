@@ -62,6 +62,16 @@ void main() {
     await tester.tap(find.byTooltip('Redo'));
     await tester.pumpAndSettle();
 
+    // Switch to Brush tool and draw a stroke
+    await tester.tap(find.text('Brush'));
+    await tester.pumpAndSettle();
+    await tester.drag(canvas, const Offset(80, 40));
+    await tester.pumpAndSettle();
+
+    final savedDocs = await repo.listCreations();
+    expect(savedDocs, isNotEmpty);
+    expect(savedDocs.first.strokes, isNotEmpty);
+
     // Navigate back to Theme -> Home -> My Creations
     await tester.pageBack();
     await tester.pumpAndSettle();

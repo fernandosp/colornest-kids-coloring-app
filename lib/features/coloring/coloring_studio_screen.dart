@@ -116,66 +116,6 @@ class _ColoringStudioScreenState extends State<ColoringStudioScreen> {
     });
   }
 
-  void _handlePanStart(DragStartDetails details) {
-    if (_activePointers.length > 1) return;
-    if (_activeTool != ColoringTool.brush &&
-        _activeTool != ColoringTool.eraser) {
-      return;
-    }
-
-    final viewBoxPt = CoordinateMapper.screenToViewBox(
-      screenPoint: details.localPosition,
-      viewportMatrix: _transformController.value,
-      canvasSize: _canvasSize,
-      viewBox: _artwork.viewBox,
-    );
-    if (viewBoxPt == null) return;
-
-    setState(() {
-      _activeStroke = BrushStroke(
-        id: 'stroke_${DateTime.now().microsecondsSinceEpoch}',
-        points: [viewBoxPt],
-        colorValue: _selectedColor.toARGB32(),
-        strokeWidth: _brushWidth,
-        isEraser: _activeTool == ColoringTool.eraser,
-      );
-    });
-  }
-
-  void _handlePanUpdate(DragUpdateDetails details) {
-    if (_activePointers.length > 1) {
-      if (_activeStroke != null) {
-        setState(() => _activeStroke = null);
-      }
-      return;
-    }
-    if (_activeStroke == null) return;
-
-    final viewBoxPt = CoordinateMapper.screenToViewBox(
-      screenPoint: details.localPosition,
-      viewportMatrix: _transformController.value,
-      canvasSize: _canvasSize,
-      viewBox: _artwork.viewBox,
-    );
-    if (viewBoxPt == null) return;
-
-    setState(() {
-      _activeStroke = _activeStroke!.copyWith(
-        points: [..._activeStroke!.points, viewBoxPt],
-      );
-    });
-  }
-
-  void _handlePanEnd(DragEndDetails details) {
-    final finished = _activeStroke;
-    if (finished == null) return;
-    setState(() {
-      _activeStroke = null;
-      _history.execute(AddStrokeCommand(finished), _document);
-      _bumpRepaint();
-    });
-  }
-
   void _undo() {
     if (!_history.canUndo) return;
     setState(() {
@@ -296,32 +236,93 @@ class _ColoringStudioScreenState extends State<ColoringStudioScreen> {
           child: LayoutBuilder(
             builder: (context, box) {
               _canvasSize = Size(box.maxWidth, box.maxHeight);
-              final allowViewerPan =
+              final allowViewerGestures =
                   _activeTool == ColoringTool.pan ||
                   _activePointers.length >= 2;
 
               return Listener(
+                behavior: HitTestBehavior.opaque,
                 onPointerDown: (e) {
-                  setState(() => _activePointers.add(e.pointer));
+                  _activePointers.add(e.pointer);
+                  if (_activePointers.length >= 2) {
+                    if (_activeStroke != null) {
+                      setState(() => _activeStroke = null);
+                    } else {
+                      setState(() {});
+                    }
+                    return;
+                  }
+                  if (_activeTool == ColoringTool.brush ||
+                      _activeTool == ColoringTool.eraser) {
+                    final viewBoxPt = CoordinateMapper.screenToViewBox(
+                      screenPoint: e.localPosition,
+                      viewportMatrix: _transformController.value,
+                      canvasSize: _canvasSize,
+                      viewBox: _artwork.viewBox,
+                    );
+                    if (viewBoxPt != null) {
+                      setState(() {
+                        _activeStroke = BrushStroke(
+                          id: 'stroke_${DateTime.now().microsecondsSinceEpoch}',
+                          points: [viewBoxPt],
+                          colorValue: _selectedColor.toARGB32(),
+                          strokeWidth: _brushWidth,
+                          isEraser: _activeTool == ColoringTool.eraser,
+                        );
+                      });
+                    }
+                  }
+                },
+                onPointerMove: (e) {
+                  if (_activePointers.length >= 2) {
+                    if (_activeStroke != null) {
+                      setState(() => _activeStroke = null);
+                    }
+                    return;
+                  }
+                  if (_activeStroke == null) return;
+                  final viewBoxPt = CoordinateMapper.screenToViewBox(
+                    screenPoint: e.localPosition,
+                    viewportMatrix: _transformController.value,
+                    canvasSize: _canvasSize,
+                    viewBox: _artwork.viewBox,
+                  );
+                  if (viewBoxPt != null) {
+                    setState(() {
+                      _activeStroke = _activeStroke!.copyWith(
+                        points: [..._activeStroke!.points, viewBoxPt],
+                      );
+                    });
+                  }
                 },
                 onPointerUp: (e) {
-                  setState(() => _activePointers.remove(e.pointer));
+                  _activePointers.remove(e.pointer);
+                  final finished = _activeStroke;
+                  if (finished != null) {
+                    setState(() {
+                      _activeStroke = null;
+                      _history.execute(AddStrokeCommand(finished), _document);
+                      _bumpRepaint();
+                    });
+                  } else if (_activePointers.isEmpty) {
+                    setState(() {});
+                  }
                 },
                 onPointerCancel: (e) {
-                  setState(() => _activePointers.remove(e.pointer));
+                  _activePointers.remove(e.pointer);
+                  if (_activeStroke != null || _activePointers.isEmpty) {
+                    setState(() => _activeStroke = null);
+                  }
                 },
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
                   onTapUp: _handleTapUp,
-                  onPanStart: allowViewerPan ? null : _handlePanStart,
-                  onPanUpdate: allowViewerPan ? null : _handlePanUpdate,
-                  onPanEnd: allowViewerPan ? null : _handlePanEnd,
                   child: InteractiveViewer(
                     transformationController: _transformController,
                     minScale: 1.0,
                     maxScale: 5.0,
-                    panEnabled: allowViewerPan,
-                    scaleEnabled: true,
+                    panEnabled: allowViewerGestures,
+                    scaleEnabled: allowViewerGestures,
                     child: CustomPaint(
                       size: _canvasSize,
                       painter: ColoringPainter(
